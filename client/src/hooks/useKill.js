@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 
 const DEFAULT_CONFIG = {
   hotlineConfig: {
-    number: '+8801700000000',
+    number: '+8801885165203',
     isLive: true
   },
   features: {
