@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import axios from '../api/axiosConfig';
-import { io } from 'socket.io-client';
 
 const DEFAULT_CONFIG = {
   hotlineConfig: {
@@ -54,31 +53,8 @@ export const useKill = () => {
 
   useEffect(() => {
     fetchPublicStatus();
-
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
-    const socket = io(socketUrl, { transports: ['websocket', 'polling'] });
-
-    socket.on('system:killUpdated', (updated) => {
-      setConfig((prev) => ({
-        ...prev,
-        hotlineConfig: updated.hotlineConfig || prev.hotlineConfig,
-        features: updated.features ? { ...prev.features, ...updated.features } : prev.features
-      }));
-    });
-
-    socket.on('system:mistriSignupUpdated', (updatedSignup) => {
-      setConfig((prev) => ({
-        ...prev,
-        mistriSignupControl: {
-          ...prev.mistriSignupControl,
-          ...updatedSignup
-        }
-      }));
-    });
-
-    return () => {
-      socket.disconnect();
-    };
+    const interval = setInterval(fetchPublicStatus, 30000);
+    return () => clearInterval(interval);
   }, [fetchPublicStatus]);
 
   return {
