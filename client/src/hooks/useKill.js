@@ -1,85 +1,91 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useStore } from '../store';
-import api from '../api';
+import axios from '../api/axiosConfig';
+import { io } from 'socket.io-client';
 
-export default function useKill(featureKey = null) {
-  const store = useStore ? useStore() : {};
-  const { killState, setKillState } = store;
+const DEFAULT_CONFIG = {
+  hotlineConfig: {
+    number: '+8801700000000',
+    isLive: true
+  },
+  features: {
+    siteVisit: true,
+    midJobAddOn: true,
+    directStore: true,
+    chat: true,
+    aiMeasure: true,
+    paymentGateway: true,
+    agentLeadLock: true
+  },
+  govtFeatureFlags: {
+    autoVatEnabled: false,
+    nbrBinMandateEnabled: false,
+    govtAuditEnabled: false
+  },
+  mistriSignupControl: {
+    newMistriSignupEnabled: true,
+    maxMistriPerUpazila: 0
+  }
+};
 
-  const [localState, setLocalState] = useState({
-    features: {},
-    govtFeatureFlags: {
-      autoVatEnabled: false,
-      nbrBinMandateEnabled: false,
-      govtAuditEnabled: false,
-    },
-    hotlineConfig: {
-      number: '',
-      isLive: false,
-    },
-    mistriSignupControl: {
-      newMistriSignupEnabled: true,
-      maxMistriPerUpazila: 0,
-    },
-    isHidden: false,
-  });
+export const useKill = () => {
+  const [config, setConfig] = useState(DEFAULT_CONFIG);
+  const [loading, setLoading] = useState(true);
 
-  const syncKillStatus = useCallback(async () => {
+  const fetchPublicStatus = useCallback(async () => {
     try {
-      const { data } = await api.get('/kill/public-status');
-      if (data && typeof data === 'object') {
-        const nextState = {
-          features: data.featureSwitches || data.features || {},
-          govtFeatureFlags: {
-            autoVatEnabled: Boolean(data.govtFeatureFlags?.autoVatEnabled),
-            nbrBinMandateEnabled: Boolean(data.govtFeatureFlags?.nbrBinMandateEnabled),
-            govtAuditEnabled: Boolean(data.govtFeatureFlags?.govtAuditEnabled),
-          },
-          hotlineConfig: {
-            number: data.hotlineConfig?.number || '',
-            isLive: Boolean(data.hotlineConfig?.isLive),
-          },
+      const { data } = await axios.get('/kill/public-status');
+      if (data?.success) {
+        setConfig({
+          hotlineConfig: data.hotlineConfig || DEFAULT_CONFIG.hotlineConfig,
+          features: { ...DEFAULT_CONFIG.features, ...data.features },
+          govtFeatureFlags: { ...DEFAULT_CONFIG.govtFeatureFlags, ...data.govtFeatureFlags },
           mistriSignupControl: {
-            newMistriSignupEnabled:
-              data.mistriSignupControl?.newMistriSignupEnabled !== undefined
-                ? Boolean(data.mistriSignupControl.newMistriSignupEnabled)
-                : true,
-            maxMistriPerUpazila: Number(data.mistriSignupControl?.maxMistriPerUpazila) || 0,
-          },
-          isHidden: Boolean(data.isHidden),
-        };
-
-        setLocalState(nextState);
-        if (typeof setKillState === 'function') {
-          setKillState(nextState);
-        }
+            ...DEFAULT_CONFIG.mistriSignupControl,
+            ...data.mistriSignupControl
+          }
+        });
       }
-    } catch {
-      // Preserve existing state on transient network glitch
+    } catch (err) {
+      console.error('Failed to sync system status:', err.message);
+    } finally {
+      setLoading(false);
     }
-  }, [setKillState]);
+  }, []);
 
   useEffect(() => {
-    syncKillStatus();
-  }, [syncKillStatus]);
+    fetchPublicStatus();
 
-  const activeFeatures = killState?.features || localState.features;
-  const activeGovtFlags = killState?.govtFeatureFlags || localState.govtFeatureFlags;
-  const activeHotline = killState?.hotlineConfig || localState.hotlineConfig;
-  const activeMistriControl = killState?.mistriSignupControl || localState.mistriSignupControl;
-  const normalizedKey = featureKey ? String(featureKey).toUpperCase() : null;
+    const socketUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
+    const socket = io(socketUrl, { transports: ['websocket', 'polling'] });
 
-  const isKilled = normalizedKey ? Boolean(activeFeatures?.[normalizedKey]) : false;
+    socket.on('system:killUpdated', (updated) => {
+      setConfig((prev) => ({
+        ...prev,
+        hotlineConfig: updated.hotlineConfig || prev.hotlineConfig,
+        features: updated.features ? { ...prev.features, ...updated.features } : prev.features
+      }));
+    });
+
+    socket.on('system:mistriSignupUpdated', (updatedSignup) => {
+      setConfig((prev) => ({
+        ...prev,
+        mistriSignupControl: {
+          ...prev.mistriSignupControl,
+          ...updatedSignup
+        }
+      }));
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [fetchPublicStatus]);
 
   return {
-    isHidden: Boolean(killState?.isHidden ?? localState.isHidden),
-    isKilled,
-    featureSwitches: activeFeatures,
-    govtFeatureFlags: activeGovtFlags,
-    hotlineConfig: activeHotline,
-    mistriSignupControl: activeMistriControl,
-    newMistriSignupEnabled: Boolean(activeMistriControl?.newMistriSignupEnabled ?? true),
-    maxMistriPerUpazila: Number(activeMistriControl?.maxMistriPerUpazila) || 0,
-    refreshKillStatus: syncKillStatus,
+    ...config,
+    loading,
+    refreshStatus: fetchPublicStatus
   };
-}
+};
+
+export default useKill;
