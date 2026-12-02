@@ -1,105 +1,126 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
-import axios from '../api/axiosConfig';
+import axiosInstance from '../api/axiosConfig';
 
 export const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => localStorage.getItem('token') || '');
-  const [superToken, setSuperToken] = useState(() => sessionStorage.getItem('superToken') || '');
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = useCallback(async (activeToken) => {
-    if (!activeToken) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const res = await axios.get('/users/profile', {
-        headers: { Authorization: `Bearer ${activeToken}` },
-      });
-      const profileData = res.data?.user || res.data?.data || res.data;
-      setUser(profileData || null);
-    } catch {
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-      setToken('');
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+  const logout = useCallback(() => {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('user');
+    setUser(null);
   }, []);
 
   useEffect(() => {
-    fetchProfile(token);
-  }, [token, fetchProfile]);
-
-  const loginWithToken = (accessToken, refreshToken, userData) => {
-    if (accessToken) {
-      localStorage.setItem('token', accessToken);
-      setToken(accessToken);
-    }
-    if (refreshToken) {
-      localStorage.setItem('refreshToken', refreshToken);
-    }
-    if (userData) {
-      setUser(userData);
-      setLoading(false);
-    }
-  };
-
-  const loginSuperAdmin2FA = (adminToken, adminProfile) => {
-    if (adminToken) {
-      sessionStorage.setItem('superToken', adminToken);
-      setSuperToken(adminToken);
-    }
-    setUser(
-      adminProfile || {
-        role: 'SuperAdmin',
-        superAdminId: 'SA_2026_MASTER',
-        twoFactorVerified: true,
+    const initAuth = () => {
+      try {
+        const storedUser = localStorage.getItem('user');
+        const token = localStorage.getItem('accessToken');
+        if (storedUser && token) {
+          setUser(JSON.parse(storedUser));
+        } else {
+          logout();
+        }
+      } catch (error) {
+        logout();
+      } finally {
+        setLoading(false);
       }
-    );
-    setLoading(false);
+    };
+
+    initAuth();
+  }, [logout]);
+
+  const login = async (name, password) => {
+    const response = await axiosInstance.post('/auth/login', {
+      name: name.trim(),
+      password,
+    });
+
+    if (response.data?.success) {
+      const { user: userData, accessToken, refreshToken } = response.data;
+      localStorage.setItem('accessToken', accessToken);
+      if (refreshToken) {
+        localStorage.setItem('refreshToken', refreshToken);
+      }
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+    }
+
+    return response.data;
+  };
+  const signup = async (signupPayload) => {
+    const payload = {
+      ...signupPayload,
+      name: signupPayload.name.trim(),
+    };
+
+    const response = await axiosInstance.post('/auth/signup', payload);
+
+    if (response.data?.success) {
+      const { user: userData, accessToken, refreshToken } = response.data;
+      localStorage.setItem('accessToken', accessToken);
+      if (refreshToken) {
+        localStorage.setItem('refreshToken', refreshToken);
+      }
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+    }
+
+    return response.data;
   };
 
-  const updateUserLocal = (updatedFields) => {
-    setUser((prev) => (prev ? { ...prev, ...updatedFields } : updatedFields));
-  };
+  const updateUserWalletState = useCallback((updatedWalletAccounts) => {
+    setUser((prevUser) => {
+      if (!prevUser) return null;
+      const hasVerifiedWallet = Array.isArray(updatedWalletAccounts)
+        ? updatedWalletAccounts.some((w) => w.isVerified === true)
+        : false;
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    sessionStorage.removeItem('superToken');
-    setToken('');
-    setSuperToken('');
-    setUser(null);
-  };
-  const hasAcceptedLatestTerms = Boolean(user?.termsAcceptedVersion);
-  const isMerchantCommissionApproved =
-    user?.role !== 'Merchant' || Boolean(user?.merchantCommissionAgreed);
-  const hasVerifiedWallet = Array.isArray(user?.walletAccounts)
-    ? user.walletAccounts.some((acc) => acc.isVerified === true)
-    : Boolean(user?.verifiedWalletNumber);
+      const updatedUser = {
+        ...prevUser,
+        walletAccounts: updatedWalletAccounts,
+        hasVerifiedWallet,
+      };
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      return updatedUser;
+    });
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const response = await axiosInstance.get('/users/me');
+      if (response.data?.success && response.data?.user) {
+        const freshUser = {
+          ...response.data.user,
+          hasVerifiedWallet: Array.isArray(response.data.user.walletAccounts)
+            ? response.data.user.walletAccounts.some((w) => w.isVerified === true)
+            : false,
+        };
+        localStorage.setItem('user', JSON.stringify(freshUser));
+        setUser(freshUser);
+      }
+    } catch (error) {
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        logout();
+      }
+    }
+  }, [logout]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
-        superToken,
         loading,
-        isAuthenticated: Boolean(user && (token || superToken)),
-        hasAcceptedLatestTerms,
-        isMerchantCommissionApproved,
-        hasVerifiedWallet,
-        loginWithToken,
-        loginSuperAdmin2FA,
-        updateUserLocal,
-        refreshProfile: () => fetchProfile(token),
+        isAuthenticated: Boolean(user),
+        login,
+        signup,
         logout,
+        updateUserWalletState,
+        refreshProfile,
       }}
     >
       {children}
