@@ -1,14 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import api from '../api/axiosConfig';
+import React, { useState, useContext } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
 import useKill from '../hooks/useKill';
 
-const ROLES = [
-  { id: 'Customer', label: 'Customer' },
-  { id: 'Mistri', label: 'Mistri (Painter)' },
-  { id: 'Agent', label: 'Agent' },
-  { id: 'Merchant', label: 'Paint Merchant' },
-];
+const ROLE_DASHBOARDS = {
+  Customer: '/customer/dashboard',
+  Mistri: '/mistri/dashboard',
+  Agent: '/agent/dashboard',
+  Merchant: '/merchant/dashboard',
+};
 
 const getPasswordStrength = (pwd) => {
   let score = 0;
@@ -16,272 +16,292 @@ const getPasswordStrength = (pwd) => {
   if (/[A-Z]/.test(pwd)) score += 1;
   if (/[a-z]/.test(pwd)) score += 1;
   if (/\d/.test(pwd)) score += 1;
-  if (/[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/~`]/.test(pwd)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pwd)) score += 1;
   return score;
 };
 
-export default function SignupPage() {
+const SignupPage = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { newMistriSignupEnabled, maxMistriPerUpazila } = useKill();
+  const { signup } = useContext(AuthContext);
+  const { mistriSignupControl } = useKill();
 
-  const [formData, setFormData] = useState({
-    name: '',
-    phone: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-    role: 'Customer',
-    district: '',
-    upazila: '',
-    referralCode: searchParams.get('ref') || '',
-    termsAccepted: false,
-    merchantCommissionAgreed: false,
-  });
-
-  const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState('Customer');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [district, setDistrict] = useState('');
+  const [upazila, setUpazila] = useState('');
+  const [agentReferralCode, setAgentReferralCode] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [merchantCommissionAgreed, setMerchantCommissionAgreed] = useState(false);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    if (formData.role === 'Mistri' && !newMistriSignupEnabled) {
-      setErrorMsg('New Mistri registration is temporarily paused. Please try again later.');
-    } else {
-      setErrorMsg('');
-    }
-  }, [formData.role, newMistriSignupEnabled]);
+  const isMistriPaused =
+    role === 'Mistri' && mistriSignupControl?.newMistriSignupEnabled === false;
+  const isUpazilaQuotaActive =
+    role === 'Mistri' && (mistriSignupControl?.maxMistriPerUpazila || 0) > 0;
+  const strengthScore = getPasswordStrength(password);
 
-  const strengthScore = getPasswordStrength(formData.password);
-  const strengthLabels = ['Very Weak', 'Weak', 'Fair', 'Good', 'Strong', 'Very Strong'];
-  const strengthColors = [
-    'bg-gray-300',
-    'bg-red-500',
-    'bg-orange-500',
-    'bg-yellow-500',
-    'bg-blue-500',
-    'bg-green-600',
-  ];
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value,
-    }));
-  };
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
+    setError('');
 
-    if (formData.role === 'Mistri' && !newMistriSignupEnabled) {
-      setErrorMsg('New Mistri registration is temporarily paused by administrator.');
+    if (isMistriPaused) {
+      setError('New Mistri registration is currently paused by administration.');
       return;
     }
 
-    if (formData.password !== formData.confirmPassword) {
-      setErrorMsg('Passwords do not match.');
+    if (name.trim().length < 3) {
+      setError('Name must be at least 3 characters long.');
       return;
     }
 
-    if (strengthScore < 4) {
-      setErrorMsg('Please use a stronger password (8+ chars, uppercase, lowercase, number & symbol).');
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
       return;
     }
 
-    if (!formData.termsAccepted) {
-      setErrorMsg('You must accept the Role-Specific Terms & Conditions.');
+    if (strengthScore < 3 || password.length < 8) {
+      setError('Password must have at least 8 characters with uppercase, lowercase, and a number.');
       return;
     }
 
-    if (formData.role === 'Merchant' && !formData.merchantCommissionAgreed) {
-      setErrorMsg('Merchants must agree to the platform commission terms before activation.');
+    if (isUpazilaQuotaActive && (!district.trim() || !upazila.trim())) {
+      setError('District and Upazila are mandatory for Mistri registration.');
       return;
     }
 
-    if (formData.role === 'Mistri' && maxMistriPerUpazila > 0 && (!formData.district || !formData.upazila)) {
-      setErrorMsg('District and Upazila are required for Mistri registration.');
+    if (!termsAccepted) {
+      setError('You must accept the Role-Specific Terms and Conditions.');
+      return;
+    }
+    if (role === 'Merchant' && !merchantCommissionAgreed) {
+      setError('Merchant commission agreement is required for activation.');
       return;
     }
 
+    setLoading(true);
     try {
-      setLoading(true);
       const payload = {
-        name: formData.name.trim(),
-        phone: formData.phone.trim(),
-        email: formData.email.trim() || undefined,
-        password: formData.password,
-        role: formData.role,
-        district: formData.district.trim(),
-        upazila: formData.upazila.trim(),
-        referralCode: formData.referralCode.trim(),
-        termsAccepted: formData.termsAccepted,
-        merchantCommissionAgreed: formData.merchantCommissionAgreed,
+        name: name.trim(),
+        password,
+        role,
+        district: district.trim(),
+        upazila: upazila.trim(),
+        termsAcceptedVersion: 'v1.0',
+        merchantCommissionAgreed: role === 'Merchant' ? merchantCommissionAgreed : false,
+        agentReferralCode: role === 'Customer' ? agentReferralCode.trim() : '',
       };
 
-      const { data } = await api.post('/auth/signup', payload);
-      if (data?.success) {
-        if (data.accessToken) localStorage.setItem('accessToken', data.accessToken);
-        if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
-        navigate('/dashboard');
+      const data = await signup(payload);
+      if (data?.success && data?.user) {
+        const targetRoute = ROLE_DASHBOARDS[data.user.role] || '/';
+        navigate(targetRoute, { replace: true });
       }
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Registration failed. Please try again.');
+      const serverMsg = err.response?.data?.message || 'Registration failed. Please try again.';
+      setError(serverMsg);
     } finally {
       setLoading(false);
     }
   };
 
-  const isMistriBlocked = formData.role === 'Mistri' && !newMistriSignupEnabled;
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-md border border-slate-200 p-6 sm:p-8">
-        <h2 className="text-2xl font-bold text-slate-800 text-center">Create Account</h2>
-        <p className="text-sm text-slate-500 text-center mt-1">Select your role to get started</p>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
-          {ROLES.map((r) => {
-            const isPausedBadge = r.id === 'Mistri' && !newMistriSignupEnabled;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setFormData((prev) => ({ ...prev, role: r.id }))}
-                className={`py-2 px-2 rounded-lg text-xs font-semibold border transition relative ${
-                  formData.role === r.id
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                {r.label}
-                {isPausedBadge && (
-                  <span className="block text-[10px] font-normal text-amber-300">Paused</span>
-                )}
-              </button>
-            );
-          })}
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4 py-8">
+      <div className="max-w-lg w-full bg-white rounded-xl shadow-md p-6 sm:p-8 border border-gray-100">
+        <div className="text-center mb-6">
+          <h1 className="text-2xl font-bold text-gray-900">Create Account</h1>
+          <p className="text-sm text-gray-500 mt-1">Register with a unique name and password</p>
         </div>
-        {isMistriBlocked && (
-          <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
-            New Mistri registration is currently paused because our active Mistri roster is full.
-            Existing Mistris can continue logging in normally.
+
+        <div className="grid grid-cols-4 gap-2 mb-5">
+          {['Customer', 'Mistri', 'Agent', 'Merchant'].map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => {
+                setRole(r);
+                setError('');
+              }}
+              className={`py-2 px-2 text-xs sm:text-sm font-semibold rounded-lg border transition ${
+                role === r
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+
+        {isMistriPaused && (
+          <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm">
+            New Mistri registration is currently paused. Existing Mistris can still log in.
           </div>
         )}
 
-        {formData.role === 'Mistri' && newMistriSignupEnabled && maxMistriPerUpazila > 0 && (
-          <div className="mt-4 p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-xs">
-            Upazila Quota Active: Maximum {maxMistriPerUpazila} Mistris allowed per Upazila.
+        {error && (
+          <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+            {error}
           </div>
         )}
 
-        {errorMsg && (
-          <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
-            {errorMsg}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
-            <input type="text" name="name" required value={formData.name} onChange={handleChange}
-              placeholder="Enter full name" className="w-full px-3 py-2 border rounded-lg text-sm" />
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Unique Name (Used for Login)
+            </label>
+            <input
+              type="text"
+              required
+              disabled={isMistriPaused}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Rahim_Painter"
+              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+              <input
+                type="password"
+                required
+                disabled={isMistriPaused}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 8 chars, A-z & 0-9"
+                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                required
+                disabled={isMistriPaused}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter password"
+                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+          </div>
+
+          {password.length > 0 && (
+            <div className="w-full bg-gray-200 rounded-full h-1.5">
+              <div
+                className={`h-1.5 rounded-full transition-all ${
+                  strengthScore <= 2
+                    ? 'bg-red-500 w-1/3'
+                    : strengthScore === 3
+                    ? 'bg-yellow-500 w-2/3'
+                    : 'bg-green-600 w-full'
+                }`}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number *</label>
-              <input type="tel" name="phone" required value={formData.phone} onChange={handleChange}
-                placeholder="01XXXXXXXXX" className="w-full px-3 py-2 border rounded-lg text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Email (Optional)</label>
-              <input type="email" name="email" value={formData.email} onChange={handleChange}
-                placeholder="you@gmail.com" className="w-full px-3 py-2 border rounded-lg text-sm" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                District {formData.role === 'Mistri' && maxMistriPerUpazila > 0 ? '*' : ''}
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                District {isUpazilaQuotaActive && <span className="text-red-500">*</span>}
               </label>
-              <input type="text" name="district" value={formData.district} onChange={handleChange}
-                required={formData.role === 'Mistri' && maxMistriPerUpazila > 0}
-                placeholder="e.g. Jhalokati" className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input
+                type="text"
+                required={isUpazilaQuotaActive}
+                disabled={isMistriPaused}
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="e.g. Jhalokati"
+                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Upazila {formData.role === 'Mistri' && maxMistriPerUpazila > 0 ? '*' : ''}
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Upazila {isUpazilaQuotaActive && <span className="text-red-500">*</span>}
               </label>
-              <input type="text" name="upazila" value={formData.upazila} onChange={handleChange}
-                required={formData.role === 'Mistri' && maxMistriPerUpazila > 0}
-                placeholder="e.g. Kathalia" className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input
+                type="text"
+                required={isUpazilaQuotaActive}
+                disabled={isMistriPaused}
+                value={upazila}
+                onChange={(e) => setUpazila(e.target.value)}
+                placeholder="e.g. Kathalia"
+                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Password *</label>
-            <div className="relative">
-              <input type={showPassword ? 'text' : 'password'} name="password" required
-                value={formData.password} onChange={handleChange} placeholder="Strong password"
-                className="w-full px-3 py-2 border rounded-lg text-sm pr-14" />
-              <button type="button" onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-2 text-xs text-indigo-600 font-semibold">
-                {showPassword ? 'Hide' : 'Show'}
-              </button>
+          {role === 'Customer' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Agent Referral Name (Optional)
+              </label>
+              <input
+                type="text"
+                value={agentReferralCode}
+                onChange={(e) => setAgentReferralCode(e.target.value)}
+                placeholder="Enter referring Agent name"
+                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </div>
-            {formData.password && (
-              <div className="mt-1.5">
-                <div className="h-1.5 w-full bg-gray-200 rounded overflow-hidden">
-                  <div className={`h-full transition-all ${strengthColors[strengthScore]}`}
-                    style={{ width: `${(strengthScore / 5) * 100}%` }} />
-                </div>
-                <span className="text-[11px] text-slate-500">Strength: {strengthLabels[strengthScore]}</span>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password *</label>
-            <input type="password" name="confirmPassword" required value={formData.confirmPassword}
-              onChange={handleChange} placeholder="Re-enter password" className="w-full px-3 py-2 border rounded-lg text-sm" />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Agent Referral Code (Optional)</label>
-            <input type="text" name="referralCode" value={formData.referralCode} onChange={handleChange}
-              placeholder="Enter referral code" className="w-full px-3 py-2 border rounded-lg text-sm uppercase" />
-          </div>
+          )}
 
           <div className="space-y-2 pt-1">
-            <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
-              <input type="checkbox" name="termsAccepted" checked={formData.termsAccepted}
-                onChange={handleChange} className="mt-0.5" required />
+            <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                disabled={isMistriPaused}
+                onChange={(e) => setTermsAccepted(e.target.checked)}
+                className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-600"
+              />
               <span>
-                I accept the <Link to="/legal" className="text-indigo-600 underline">Role-Specific Terms & Conditions</Link>
-                {formData.role === 'Mistri' && ' (including anti-poaching & anti-theft legal liability clauses)'}.
+                I agree to the{' '}
+                <Link to="/legal" className="text-blue-600 underline">
+                  Role-Specific Terms &amp; Conditions
+                </Link>
+                {role === 'Mistri' && ' (including anti-poaching and anti-theft policy)'}.
               </span>
             </label>
 
-            {formData.role === 'Merchant' && (
-              <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
-                <input type="checkbox" name="merchantCommissionAgreed"
-                  checked={formData.merchantCommissionAgreed} onChange={handleChange} className="mt-0.5" required />
-                <span>I agree to the platform Merchant Commission Agreement (3%–5% + dealer margin).</span>
+            {role === 'Merchant' && (
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={merchantCommissionAgreed}
+                  onChange={(e) => setMerchantCommissionAgreed(e.target.checked)}
+                  className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-600"
+                />
+                <span>
+                  I accept the platform Merchant commission structure (3-5% + dealer margin).
+                </span>
               </label>
             )}
           </div>
 
-          <button type="submit" disabled={loading || isMistriBlocked}
-            className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white font-semibold text-sm transition">
-            {loading ? 'Creating Account...' : isMistriBlocked ? 'Mistri Signup Paused' : 'Create Account'}
+          <button
+            type="submit"
+            disabled={loading || isMistriPaused}
+            className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold rounded-lg transition duration-150"
+          >
+            {loading ? 'Creating Account...' : `Register as ${role}`}
           </button>
         </form>
 
-        <p className="text-xs text-center text-slate-600 mt-5">
-          Already have an account? <Link to="/login" className="text-indigo-600 font-semibold hover:underline">Login</Link>
-        </p>
+        <div className="mt-5 text-center text-sm text-gray-600">
+          Already have an account?{' '}
+          <Link to="/login" className="font-semibold text-blue-600 hover:underline">
+            Sign In
+          </Link>
+        </div>
       </div>
     </div>
   );
-}
+};
+
+export default SignupPage;
