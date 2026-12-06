@@ -8,6 +8,8 @@ import {
   XCircle,
   AlertTriangle,
   Star,
+  Share2,
+  Users,
 } from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import useToast from '../../hooks/useToast';
@@ -19,9 +21,10 @@ import Loading from '../../components/Loading';
 export default function JobDetails() {
   const { id } = useParams();
   const { role } = useAuth();
-  const { error } = useToast();
+  const { error, success } = useToast();
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sharingFamily, setSharingFamily] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -41,6 +44,30 @@ export default function JobDetails() {
     };
   }, [id, error]);
 
+  const handleCopyTrackingLink = () => {
+    if (!job?.publicTrackingToken) return;
+    const fullUrl = `${window.location.origin}/track/${job.publicTrackingToken}`;
+    navigator.clipboard.writeText(fullUrl);
+    if (success) success('Public tracking link copied to clipboard!');
+  };
+
+  const handleCreateFamilyVote = async () => {
+    if (!job?._id) return;
+    setSharingFamily(true);
+    try {
+      const res = await api.post('/extras/family-vote', { jobId: job._id });
+      if (res.data?.shareUrl) {
+        const fullUrl = `${window.location.origin}${res.data.shareUrl}`;
+        navigator.clipboard.writeText(fullUrl);
+        if (success) success('Family vote link created and copied!');
+      }
+    } catch {
+      if (error) error('Failed to generate family vote link.');
+    } finally {
+      setSharingFamily(false);
+    }
+  };
+
   if (loading) {
     return <Loading />;
   }
@@ -54,12 +81,15 @@ export default function JobDetails() {
       />
     );
   }
-
-  const totalAmount = Number(job.price) || 0;
+  const totalAmount = Number(job.totalBill > 0 ? job.totalBill : job.price) || 0;
   const dayShow = (Number(job.sqft || 0) / 450).toFixed(2);
-  const mistriShare = totalAmount * 0.8;
-  const agentShare = job.hasAgent ? totalAmount * 0.05 : 0;
-  const platformShare = job.hasAgent ? totalAmount * 0.15 : totalAmount * 0.2;
+  const netProfit = Math.max(0, totalAmount - (Number(job.materialCost) || 0));
+  const mistriShare = netProfit * 0.8;
+  const agentShare = job.hasAgent ? netProfit * 0.05 : 0;
+  const platformShare = job.hasAgent ? netProfit * 0.15 : netProfit * 0.2;
+
+  const progressSteps = ['Pending', 'Assigned', 'In-Progress', 'Completed'];
+  const activeStepIdx = Math.max(0, progressSteps.indexOf(job.status));
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -72,11 +102,21 @@ export default function JobDetails() {
             <ArrowLeft size={18} />
           </Link>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold">{job.sqft} Sqft Job</h1>
               {job.isMistriOnly && (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
                   Mistri-Only
+                </span>
+              )}
+              {job.isUrgent && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                  Urgent Priority
+                </span>
+              )}
+              {job.isExpatBooking && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">
+                  Expat Booking
                 </span>
               )}
             </div>
@@ -87,6 +127,27 @@ export default function JobDetails() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {job.publicTrackingToken && (
+            <button
+              type="button"
+              onClick={handleCopyTrackingLink}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+            >
+              <Share2 size={14} />
+              <span>Copy Tracking Link</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCreateFamilyVote}
+            disabled={sharingFamily}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+          >
+            <Users size={14} />
+            <span>{sharingFamily ? 'Generating...' : 'Family Vote Link'}</span>
+          </button>
+
           <Link
             to={`/contract/${job._id}`}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-gray-300 dark:border-slate-700 text-xs font-semibold hover:bg-gray-100 dark:hover:bg-slate-800"
@@ -114,6 +175,30 @@ export default function JobDetails() {
           )}
         </div>
       </div>
+      {job.status !== 'Cancelled' && (
+        <Card title="Live Job Progress Bar">
+          <div className="grid grid-cols-4 gap-2 text-center text-xs py-2">
+            {progressSteps.map((step, index) => (
+              <div key={step} className="space-y-1.5">
+                <div
+                  className={`h-2.5 w-full rounded-full transition-colors ${
+                    index <= activeStepIdx ? 'bg-emerald-600' : 'bg-gray-200 dark:bg-slate-700'
+                  }`}
+                />
+                <span
+                  className={
+                    index <= activeStepIdx
+                      ? 'font-bold text-emerald-700 dark:text-emerald-400'
+                      : 'text-gray-400'
+                  }
+                >
+                  {step}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
@@ -124,7 +209,9 @@ export default function JobDetails() {
 
         <Card>
           <p className="text-xs text-gray-500 uppercase font-semibold">Wall Condition</p>
-          <p className="text-xl font-bold mt-1">{job.wallProblem || 'Normal'}</p>
+          <p className="text-xl font-bold mt-1">
+            {Array.isArray(job.wallProblem) ? job.wallProblem.join(', ') : job.wallProblem || 'Normal'}
+          </p>
           <p className="text-xs text-gray-500 mt-0.5">
             Damage Level: {job.wallDamageLevel || 'Standard'}
           </p>
@@ -149,6 +236,18 @@ export default function JobDetails() {
               <span className="text-gray-500">Material Cost</span>
               <span className="font-semibold">{formatTaka(job.materialCost ?? 0)}</span>
             </div>
+            {job.urgentSurcharge > 0 && (
+              <div className="flex justify-between text-amber-700">
+                <span>Urgent Priority Charge</span>
+                <span className="font-semibold">+ {formatTaka(job.urgentSurcharge)}</span>
+              </div>
+            )}
+            {job.couponDiscount > 0 && (
+              <div className="flex justify-between text-emerald-600">
+                <span>Coupon Discount ({job.couponCode})</span>
+                <span className="font-semibold">- {formatTaka(job.couponDiscount)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-base font-bold pt-2 border-t border-gray-200 dark:border-slate-800">
               <span>Total Contract Value</span>
               <span className="text-blue-600">{formatTaka(totalAmount)}</span>
@@ -182,9 +281,9 @@ export default function JobDetails() {
         </Card>
 
         <Card title="Wall Photo Gallery & Actions">
-          {Array.isArray(job.photos) && job.photos.length > 0 ? (
+          {Array.isArray(job.wallPhotos) && job.wallPhotos.length > 0 ? (
             <div className="grid grid-cols-2 gap-3 mb-4">
-              {job.photos.map((url, idx) => (
+              {job.wallPhotos.map((url, idx) => (
                 <img
                   key={idx}
                   src={url}
