@@ -6,6 +6,16 @@ import useKill from '../../hooks/useKill';
 import { formatTaka } from '../../format';
 import CustomerServiceSelector from '../../components/CustomerServiceSelector';
 import HotlineWidget from '../../components/HotlineWidget';
+import { WeatherAlertWidget } from '../../components/SmartWidgets';
+
+const PRESET_COLORS = [
+  { name: 'Original Wall', hex: '' },
+  { name: 'Cream Silk', hex: '#F5E6CA' },
+  { name: 'Sky Mist', hex: '#BAE6FD' },
+  { name: 'Mint Fresh', hex: '#BBF7D0' },
+  { name: 'Soft Peach', hex: '#FED7AA' },
+  { name: 'Lavender Glow', hex: '#E9D5FF' },
+];
 
 const JobCreate = () => {
   const navigate = useNavigate();
@@ -22,6 +32,16 @@ const JobCreate = () => {
     labourCost: 0,
     advance30Percent: 0,
   });
+
+  const [district, setDistrict] = useState('');
+  const [upazila, setUpazila] = useState('');
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [isExpatBooking, setIsExpatBooking] = useState(false);
+  const [expatWhatsapp, setExpatWhatsapp] = useState('');
+  const [previewColor, setPreviewColor] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   const [isSiteVisitRequested, setIsSiteVisitRequested] = useState(false);
   const [wallPhoto, setWallPhoto] = useState(null);
@@ -50,7 +70,6 @@ const JobCreate = () => {
   const handleSelectionChange = useCallback((summary) => {
     setServiceSelection(summary);
   }, []);
-
   const calculations = useMemo(() => {
     const numericSqft = Number(serviceSelection.totalSqft) || 0;
     if (numericSqft <= 0 || serviceSelection.items.length === 0) {
@@ -62,6 +81,7 @@ const JobCreate = () => {
         materialCost: 0,
         labourCost: 0,
         repairCost: 0,
+        urgentSurcharge: 0,
         totalPrice: 0,
         advance30Percent: 0,
         mistriShare: 0,
@@ -81,7 +101,9 @@ const JobCreate = () => {
 
     const labourCost = serviceSelection.labourCost + repairCost;
     const materialCost = serviceSelection.totalMaterialCost;
-    const totalPrice = labourCost + materialCost;
+    const basePrice = labourCost + materialCost;
+    const urgentSurcharge = isUrgent ? Math.round(basePrice * 0.15) : 0;
+    const totalPrice = Math.max(0, basePrice + urgentSurcharge - couponDiscount);
     const advance30Percent = Math.round(totalPrice * 0.3);
 
     const mistriCount = Math.max(
@@ -97,6 +119,7 @@ const JobCreate = () => {
     const agentShare = hasAgent ? Math.round(netProfit * 0.05) : 0;
     const platformShare = netProfit - mistriShare - agentShare;
     const isAllMistriOnly = serviceSelection.items.every((i) => i.isMistriOnly);
+
     return {
       totalSqft: numericSqft,
       totalSlots: serviceSelection.totalSlots,
@@ -105,6 +128,7 @@ const JobCreate = () => {
       materialCost,
       labourCost,
       repairCost,
+      urgentSurcharge,
       totalPrice,
       advance30Percent,
       mistriShare,
@@ -112,8 +136,28 @@ const JobCreate = () => {
       platformShare,
       isAllMistriOnly,
     };
-  }, [serviceSelection, wallProblems, damageLevel, hasAgent]);
+  }, [serviceSelection, wallProblems, damageLevel, hasAgent, isUrgent, couponDiscount]);
 
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setApplyingCoupon(true);
+    try {
+      const baseAmount = serviceSelection.labourCost + serviceSelection.totalMaterialCost;
+      const res = await api.post('/extras/validate-coupon', {
+        code: couponCode.trim(),
+        orderAmount: baseAmount,
+      });
+      if (res.data?.success) {
+        setCouponDiscount(res.data.discountAmount || 0);
+        showToast(`Coupon applied: BDT ${res.data.discountAmount} off`, 'success');
+      }
+    } catch (err) {
+      setCouponDiscount(0);
+      showToast(err.response?.data?.message || 'Invalid coupon code', 'error');
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -198,7 +242,17 @@ const JobCreate = () => {
       payload.append('wallProblems', JSON.stringify(wallProblems));
       payload.append('damageLevel', damageLevel);
       payload.append('hasAgent', String(hasAgent));
-
+      payload.append('district', district.trim());
+      payload.append('upazila', upazila.trim());
+      payload.append('isUrgent', String(isUrgent));
+      payload.append('isExpatBooking', String(isExpatBooking));
+      payload.append('weatherChecked', String(Boolean(district.trim())));
+      if (isExpatBooking && expatWhatsapp.trim()) {
+        payload.append('expatWhatsapp', expatWhatsapp.trim());
+      }
+      if (couponCode.trim() && couponDiscount > 0) {
+        payload.append('couponCode', couponCode.trim().toUpperCase());
+      }
       if (hasAgent) {
         payload.append('agentCode', agentCode.trim());
       }
@@ -247,9 +301,32 @@ const JobCreate = () => {
       <form onSubmit={handleSubmit} className="space-y-6">
         <CustomerServiceSelector onSelectionChange={handleSelectionChange} />
 
+        <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg space-y-3">
+          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+            Location & Weather Check
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder="District (e.g. Dhaka, Chattogram)"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              className="px-3 py-2 text-sm border rounded-lg dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+            />
+            <input
+              type="text"
+              placeholder="Upazila / Area"
+              value={upazila}
+              onChange={(e) => setUpazila(e.target.value)}
+              className="px-3 py-2 text-sm border rounded-lg dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+            />
+          </div>
+          <WeatherAlertWidget district={district} />
+        </div>
+
         <div className="p-4 border-2 border-dashed rounded-lg border-gray-300 dark:border-gray-700">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-            Wall Photo (Optional AI Problem Detection)
+            Wall Photo (AI Problem Detection & Live Color Preview)
           </label>
           <input
             type="file"
@@ -268,11 +345,40 @@ const JobCreate = () => {
             </p>
           )}
           {photoPreview && (
-            <img
-              src={photoPreview}
-              alt="Wall Preview"
-              className="mt-3 h-40 w-auto rounded-lg object-cover border dark:border-gray-700"
-            />
+            <div className="mt-3 space-y-2">
+              <div className="relative inline-block overflow-hidden rounded-lg border dark:border-gray-700">
+                <img
+                  src={photoPreview}
+                  alt="Wall Preview"
+                  className="h-44 w-auto object-cover"
+                />
+                {previewColor && (
+                  <div
+                    className="pointer-events-none absolute inset-0 mix-blend-multiply opacity-60 transition-colors"
+                    style={{ backgroundColor: previewColor }}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                  Live Wall Color Preview:
+                </span>
+                {PRESET_COLORS.map((col) => (
+                  <button
+                    key={col.name}
+                    type="button"
+                    onClick={() => setPreviewColor(col.hex)}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                      previewColor === col.hex
+                        ? 'border-blue-600 font-bold text-blue-600'
+                        : 'border-gray-300 text-gray-600'
+                    }`}
+                  >
+                    {col.name}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
@@ -312,108 +418,91 @@ const JobCreate = () => {
               <span>Fatol</span>
             </label>
           </div>
+  const calculations = useMemo(() => {
+    const numericSqft = Number(serviceSelection.totalSqft) || 0;
+    if (numericSqft <= 0 || serviceSelection.items.length === 0) {
+      return {
+        totalSqft: 0,
+        totalSlots: 0,
+        totalDays: 0,
+        mistriCount: 1,
+        materialCost: 0,
+        labourCost: 0,
+        repairCost: 0,
+        urgentSurcharge: 0,
+        totalPrice: 0,
+        advance30Percent: 0,
+        mistriShare: 0,
+        agentShare: 0,
+        platformShare: 0,
+        isAllMistriOnly: false,
+      };
+    }
 
-          {hasAnyWallProblem && (
-            <div className="pt-1">
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400 mr-2">
-                Damage Level:
-              </label>
-              <select
-                value={damageLevel}
-                onChange={(e) => setDamageLevel(e.target.value)}
-                className="px-2 py-1 text-sm border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </div>
-          )}
+    const multiplier =
+      damageLevel === 'high' ? 1.5 : damageLevel === 'medium' ? 1.2 : 1;
+    let repairCost = 0;
+    if (wallProblems.nona) repairCost += numericSqft * 3 * multiplier;
+    if (wallProblems.damp) repairCost += numericSqft * 4 * multiplier;
+    if (wallProblems.fatol) repairCost += numericSqft * 2 * multiplier;
+    repairCost = Math.round(repairCost);
 
-          <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-            <label className="flex items-center space-x-2 text-sm font-medium text-indigo-700 dark:text-indigo-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isSiteVisitRequested}
-                onChange={(e) => setIsSiteVisitRequested(e.target.checked)}
-              />
-              <span>Request Physical Site Visit Before Final Measurement</span>
-            </label>
-          </div>
-        </div>
+    const labourCost = serviceSelection.labourCost + repairCost;
+    const materialCost = serviceSelection.totalMaterialCost;
+    const basePrice = labourCost + materialCost;
+    const urgentSurcharge = isUrgent ? Math.round(basePrice * 0.15) : 0;
+    const totalPrice = Math.max(0, basePrice + urgentSurcharge - couponDiscount);
+    const advance30Percent = Math.round(totalPrice * 0.3);
 
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 border rounded-lg dark:border-gray-700">
-          <label className="flex items-center space-x-2 text-sm font-medium dark:text-gray-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={hasAgent}
-              onChange={(e) => {
-                setHasAgent(e.target.checked);
-                if (!e.target.checked) setAgentCode('');
-              }}
-            />
-            <span>Agent Reference</span>
-          </label>
-          {hasAgent && (
-            <input
-              type="text"
-              value={agentCode}
-              onChange={(e) => setAgentCode(e.target.value)}
-              placeholder="Agent ID or Phone"
-              className="px-3 py-1.5 text-sm border rounded-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white"
-              required={hasAgent}
-            />
-          )}
-        </div>
+    const mistriCount = Math.max(
+      1,
+      Math.ceil(serviceSelection.totalSlots / 5) || 1
+    );
+    const totalDays = Number(
+      (serviceSelection.totalSlots / mistriCount).toFixed(2)
+    );
 
-        <div className="p-5 bg-blue-50 dark:bg-gray-800 border border-blue-200 dark:border-gray-700 rounded-xl space-y-3">
-          <div className="flex justify-between items-center">
-            <h3 className="font-bold text-blue-900 dark:text-blue-300">
-              Final Estimation Summary
-            </h3>
-            <span className="text-xs font-semibold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
-              30% Advance: {formatTaka ? formatTaka(calculations.advance30Percent) : `৳${calculations.advance30Percent}`}
-            </span>
-          </div>
+    const netProfit = Math.max(0, totalPrice - materialCost);
+    const mistriShare = Math.round(netProfit * 0.8);
+    const agentShare = hasAgent ? Math.round(netProfit * 0.05) : 0;
+    const platformShare = netProfit - mistriShare - agentShare;
+    const isAllMistriOnly = serviceSelection.items.every((i) => i.isMistriOnly);
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-            <div className="p-2.5 bg-white dark:bg-gray-900 rounded">
-              <span className="text-gray-500 block text-xs">Duration</span>
-              <strong className="text-gray-800 dark:text-white">
-                {calculations.totalDays} Days
-              </strong>
-            </div>
-            <div className="p-2.5 bg-white dark:bg-gray-900 rounded">
-              <span className="text-gray-500 block text-xs">Mistri Needed</span>
-              <strong className="text-gray-800 dark:text-white">
-                {calculations.mistriCount}
-              </strong>
-            </div>
-            <div className="p-2.5 bg-white dark:bg-gray-900 rounded">
-              <span className="text-gray-500 block text-xs">Total Slots</span>
-              <strong className="text-gray-800 dark:text-white">
-                {calculations.totalSlots}
-              </strong>
-            </div>
-            <div className="p-2.5 bg-white dark:bg-gray-900 rounded">
-              <span className="text-gray-500 block text-xs">Total Price</span>
-              <strong className="text-green-600 text-base">
-                {formatTaka ? formatTaka(calculations.totalPrice) : `৳${calculations.totalPrice}`}
-              </strong>
-            </div>
-          </div>
-        </div>
+    return {
+      totalSqft: numericSqft,
+      totalSlots: serviceSelection.totalSlots,
+      totalDays,
+      mistriCount,
+      materialCost,
+      labourCost,
+      repairCost,
+      urgentSurcharge,
+      totalPrice,
+      advance30Percent,
+      mistriShare,
+      agentShare,
+      platformShare,
+      isAllMistriOnly,
+    };
+  }, [serviceSelection, wallProblems, damageLevel, hasAgent, isUrgent, couponDiscount]);
 
-        <button
-          type="submit"
-          disabled={loading || aiLoading}
-          className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow transition disabled:opacity-50"
-        >
-          {loading ? 'Creating Job...' : 'Confirm & Create Job'}
-        </button>
-      </form>
-    </div>
-  );
-};
-
-export default JobCreate;
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setApplyingCoupon(true);
+    try {
+      const baseAmount = serviceSelection.labourCost + serviceSelection.totalMaterialCost;
+      const res = await api.post('/extras/validate-coupon', {
+        code: couponCode.trim(),
+        orderAmount: baseAmount,
+      });
+      if (res.data?.success) {
+        setCouponDiscount(res.data.discountAmount || 0);
+        showToast(`Coupon applied: BDT ${res.data.discountAmount} off`, 'success');
+      }
+    } catch (err) {
+      setCouponDiscount(0);
+      showToast(err.response?.data?.message || 'Invalid coupon code', 'error');
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
