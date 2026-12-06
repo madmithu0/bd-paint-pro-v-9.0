@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import axios from '../api/axiosConfig';
 import { useKill } from '../hooks/useKill';
+import { OneClickBookingModal } from '../components/SmartWidgets';
 
 const FALLBACK_SERVICES = [
   {
@@ -11,8 +12,8 @@ const FALLBACK_SERVICES = [
     defaultCoats: 2,
     perCoatRateMultiplier: 0.25,
     labourRatePerSqft: 10,
-    withMaterialRatePerSqft: 18
-  }
+    withMaterialRatePerSqft: 18,
+  },
 ];
 
 const LandingPage = () => {
@@ -22,6 +23,8 @@ const LandingPage = () => {
   const [sqft, setSqft] = useState(550);
   const [coats, setCoats] = useState(2);
   const [isMistriOnly, setIsMistriOnly] = useState(false);
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [isOneClickOpen, setIsOneClickOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -46,6 +49,7 @@ const LandingPage = () => {
   const activeService = useMemo(() => {
     return services.find((s) => s._id === selectedServiceId) || services[0];
   }, [services, selectedServiceId]);
+
   const estimate = useMemo(() => {
     const validSqft = Math.max(100, Number(sqft) || 100);
     const slotPerDay = Number(activeService?.slotSqftPerDay) || 450;
@@ -62,7 +66,9 @@ const LandingPage = () => {
       ? Number(activeService?.labourRatePerSqft) || 10
       : Number(activeService?.withMaterialRatePerSqft) || 18;
 
-    const totalCost = Math.round(validSqft * unitRate * coatMultiplier);
+    const baseCost = Math.round(validSqft * unitRate * coatMultiplier);
+    const urgentFee = isUrgent ? Math.round(baseCost * 0.15) : 0;
+    const totalCost = baseCost + urgentFee;
 
     return {
       slotPerDay,
@@ -70,10 +76,9 @@ const LandingPage = () => {
       calculatedSlots,
       estimatedDays,
       requiredMistris,
-      totalCost
+      totalCost,
     };
-  }, [activeService, sqft, coats, isMistriOnly]);
-
+  }, [activeService, sqft, coats, isMistriOnly, isUrgent]);
   const handleServiceChange = (e) => {
     const newId = e.target.value;
     setSelectedServiceId(newId);
@@ -86,6 +91,28 @@ const LandingPage = () => {
   return (
     <div className="min-h-screen flex flex-col justify-between bg-slate-50">
       <main className="max-w-5xl mx-auto w-full px-4 py-10 space-y-10">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Need a Painter Fast?</h2>
+            <p className="text-xs text-slate-500">Book in 10 seconds without creating an account</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/gallery"
+              className="px-4 py-2 rounded-xl border border-indigo-600 text-indigo-600 text-xs font-bold hover:bg-indigo-50 transition"
+            >
+              Before & After Gallery
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsOneClickOpen(true)}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition"
+            >
+              1-Click Instant Booking
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-3 gap-3 bg-gradient-to-r from-indigo-700 to-purple-700 text-white p-5 rounded-2xl shadow-lg text-center">
           <div>
             <div className="text-2xl font-extrabold">{estimate.slotPerDay}</div>
@@ -100,6 +127,7 @@ const LandingPage = () => {
             <div className="text-xs opacity-90">Nona & Damp Check</div>
           </div>
         </div>
+
         <section className="bg-white rounded-2xl shadow-md border border-slate-200 p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
             <div>
@@ -132,7 +160,6 @@ const LandingPage = () => {
                 ))}
               </select>
             </div>
-
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 Number of Coats
@@ -157,7 +184,7 @@ const LandingPage = () => {
                 !isMistriOnly ? 'bg-indigo-600 text-white shadow' : 'text-slate-600'
               }`}
             >
-              With Paint (৳{activeService?.withMaterialRatePerSqft}/Sqft)
+              With Paint (BDT {activeService?.withMaterialRatePerSqft}/Sqft)
             </button>
             <button
               type="button"
@@ -166,8 +193,20 @@ const LandingPage = () => {
                 isMistriOnly ? 'bg-indigo-600 text-white shadow' : 'text-slate-600'
               }`}
             >
-              Mistri-Only (৳{activeService?.labourRatePerSqft}/Sqft)
+              Mistri-Only (BDT {activeService?.labourRatePerSqft}/Sqft)
             </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">
+            <label className="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isUrgent}
+                onChange={(e) => setIsUrgent(e.target.checked)}
+                className="accent-amber-600"
+              />
+              Urgent Mistri Needed Today (+15% Priority Charge)
+            </label>
           </div>
 
           <div className="space-y-2">
@@ -195,7 +234,7 @@ const LandingPage = () => {
             <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-100">
               <div className="text-xs font-semibold text-slate-500">EST. COST</div>
               <div className="text-xl font-extrabold text-indigo-700">
-                ৳{estimate.totalCost.toLocaleString()}
+                BDT {estimate.totalCost.toLocaleString()}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-100">
@@ -216,10 +255,16 @@ const LandingPage = () => {
             to="/jobs/create"
             className="block w-full text-center py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow transition"
           >
-            Book This Estimate Now →
+            Book This Estimate Now
           </Link>
         </section>
       </main>
+
+      <OneClickBookingModal
+        isOpen={isOneClickOpen}
+        onClose={() => setIsOneClickOpen(false)}
+        defaultService={activeService?.nameEn || ''}
+      />
 
       <footer className="bg-white border-t border-slate-200 py-5 px-4 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
@@ -231,7 +276,7 @@ const LandingPage = () => {
             </a>
           </div>
           <div className="font-mono font-semibold text-slate-600">
-            {import.meta.env.VITE_APP_VERSION || 'v3.8.1 LOCK'}
+            {import.meta.env.VITE_APP_VERSION || 'v3.9.0 LOCK'}
           </div>
         </div>
       </footer>
