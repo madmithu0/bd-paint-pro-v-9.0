@@ -8,9 +8,12 @@ import Topbar from './components/Topbar';
 import Footer from './components/Footer';
 import Loading from './components/Loading';
 import Toast from './components/Toast';
+import { FloatingWhatsApp } from './components/SmartWidgets';
+import { PortfolioGalleryPage, PublicTrackPage, FamilyVotePage } from './pages/PublicExtras';
 
-const APP_VERSION = 'v3.8.0 LOCK';
+const APP_VERSION = 'v3.9.0 LOCK';
 
+const MistriAcademy = lazy(() => import('./pages/MistriAcademy'));
 const MerchantOrderCheckout = lazy(() => import('./pages/MerchantOrderCheckout'));
 const WarrantyVerifyPage = lazy(() => import('./pages/Legal/WarrantyVerifyPage'));
 
@@ -56,7 +59,6 @@ const ContractPage = lazy(() => import('./pages/Legal/ContractPage'));
 const LegalPages = lazy(() => import('./pages/Legal/LegalPages'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
-// v3.8.0: SuperVerify replaced by Password + 2FA SuperAdminLogin
 const SuperAdminLogin = lazy(() => import('./pages/Admin/SuperAdminLogin'));
 const SuperAdminDashboard = lazy(() => import('./pages/Admin/SuperAdminDashboard'));
 
@@ -123,7 +125,6 @@ const ProtectedRoute = ({ children, featureKey }) => {
     return <Navigate to="/login" replace />;
   }
 
-  // v3.8.0 Modular Per-Feature Failsafe Check
   if (isKilled) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -175,6 +176,7 @@ const SuperAdminStealthGate = () => {
 const AppLayout = () => {
   const location = useLocation();
   const { isAuthenticated } = useAuth();
+  const { isKilled: isWhatsappKilled, hotlineConfig } = useKill('whatsappButton');
 
   const normalizedPath = location.pathname.toLowerCase();
   const isStealthRoute =
@@ -210,6 +212,9 @@ const AppLayout = () => {
             <Routes>
               <Route path="/" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LandingPage />} />
               <Route path="/services" element={<ComponentErrorBoundary><HomePage /></ComponentErrorBoundary>} />
+              <Route path="/gallery" element={<ComponentErrorBoundary><PortfolioGalleryPage /></ComponentErrorBoundary>} />
+              <Route path="/track/:token" element={<ComponentErrorBoundary><PublicTrackPage /></ComponentErrorBoundary>} />
+              <Route path="/family-vote/:shareToken" element={<ComponentErrorBoundary><FamilyVotePage /></ComponentErrorBoundary>} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -217,6 +222,7 @@ const AppLayout = () => {
               <Route path="/legal/:type" element={<LegalPages />} />
               <Route path="/contract" element={<ContractPage />} />
               <Route path="/dashboard" element={<ProtectedRoute featureKey="dashboard"><Dashboard /></ProtectedRoute>} />
+              <Route path="/academy" element={<ProtectedRoute featureKey="academy"><MistriAcademy /></ProtectedRoute>} />
               <Route path="/search" element={<ProtectedRoute featureKey="search"><SearchPage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute featureKey="settings"><SettingsPage /></ProtectedRoute>} />
               <Route path="/reports" element={<ProtectedRoute featureKey="reports"><ReportPage /></ProtectedRoute>} />
@@ -237,10 +243,9 @@ const AppLayout = () => {
               <Route path="/withdraw" element={<ProtectedRoute featureKey="withdraw"><WithdrawPage /></ProtectedRoute>} />
               <Route path="/advance-payment" element={<ProtectedRoute featureKey="advancePayment"><AdvancePayment /></ProtectedRoute>} />
               <Route path="/coupon" element={<ProtectedRoute featureKey="coupon"><CouponApply /></ProtectedRoute>} />
-
-           <Route path="/warranty-verify" element={<WarrantyVerifyPage />} />
-<Route path="/store/checkout" element={<ProtectedRoute featureKey="material"><MerchantOrderCheckout /></ProtectedRoute>} />
-             <Route path="/wallet" element={<ProtectedRoute featureKey="wallet"><WalletPage /></ProtectedRoute>} />
+              <Route path="/warranty-verify" element={<WarrantyVerifyPage />} />
+              <Route path="/store/checkout" element={<ProtectedRoute featureKey="material"><MerchantOrderCheckout /></ProtectedRoute>} />
+              <Route path="/wallet" element={<ProtectedRoute featureKey="wallet"><WalletPage /></ProtectedRoute>} />
               <Route path="/chat" element={<ProtectedRoute featureKey="chat"><ChatList /></ProtectedRoute>} />
               <Route path="/chat/:id" element={<ProtectedRoute featureKey="chat"><ChatPage /></ProtectedRoute>} />
               <Route path="/attendance" element={<ProtectedRoute featureKey="attendance"><AttendanceList /></ProtectedRoute>} />
@@ -256,6 +261,10 @@ const AppLayout = () => {
           </Suspense>
         </main>
       </div>
+      <FloatingWhatsApp
+        phoneNumber={hotlineConfig?.whatsappNumber || hotlineConfig?.number || '+8801885165203'}
+        visible={!isWhatsappKilled}
+      />
       <Footer />
     </div>
   );
