@@ -70,6 +70,7 @@ const JobCreate = () => {
   const handleSelectionChange = useCallback((summary) => {
     setServiceSelection(summary);
   }, []);
+
   const calculations = useMemo(() => {
     const numericSqft = Number(serviceSelection.totalSqft) || 0;
     if (numericSqft <= 0 || serviceSelection.items.length === 0) {
@@ -158,6 +159,7 @@ const JobCreate = () => {
       setApplyingCoupon(false);
     }
   };
+
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -292,7 +294,6 @@ const JobCreate = () => {
           </span>
         )}
       </div>
-
       <HotlineWidget
         compact={true}
         contextMessage="Hello, I need help calculating Sqft or selecting paint services."
@@ -418,91 +419,161 @@ const JobCreate = () => {
               <span>Fatol</span>
             </label>
           </div>
-  const calculations = useMemo(() => {
-    const numericSqft = Number(serviceSelection.totalSqft) || 0;
-    if (numericSqft <= 0 || serviceSelection.items.length === 0) {
-      return {
-        totalSqft: 0,
-        totalSlots: 0,
-        totalDays: 0,
-        mistriCount: 1,
-        materialCost: 0,
-        labourCost: 0,
-        repairCost: 0,
-        urgentSurcharge: 0,
-        totalPrice: 0,
-        advance30Percent: 0,
-        mistriShare: 0,
-        agentShare: 0,
-        platformShare: 0,
-        isAllMistriOnly: false,
-      };
-    }
 
-    const multiplier =
-      damageLevel === 'high' ? 1.5 : damageLevel === 'medium' ? 1.2 : 1;
-    let repairCost = 0;
-    if (wallProblems.nona) repairCost += numericSqft * 3 * multiplier;
-    if (wallProblems.damp) repairCost += numericSqft * 4 * multiplier;
-    if (wallProblems.fatol) repairCost += numericSqft * 2 * multiplier;
-    repairCost = Math.round(repairCost);
+          {hasAnyWallProblem && (
+            <div className="pt-2">
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+                Damage Severity Level
+              </label>
+              <select
+                value={damageLevel}
+                onChange={(e) => setDamageLevel(e.target.value)}
+                className="px-3 py-1.5 text-sm border rounded-lg dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+              >
+                <option value="low">Low (1.0x)</option>
+                <option value="medium">Medium (1.2x)</option>
+                <option value="high">High (1.5x)</option>
+              </select>
+            </div>
+          )}
 
-    const labourCost = serviceSelection.labourCost + repairCost;
-    const materialCost = serviceSelection.totalMaterialCost;
-    const basePrice = labourCost + materialCost;
-    const urgentSurcharge = isUrgent ? Math.round(basePrice * 0.15) : 0;
-    const totalPrice = Math.max(0, basePrice + urgentSurcharge - couponDiscount);
-    const advance30Percent = Math.round(totalPrice * 0.3);
+          <div className="pt-2 border-t dark:border-gray-700">
+            <label className="flex items-center space-x-2 text-sm dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isSiteVisitRequested}
+                onChange={(e) => setIsSiteVisitRequested(e.target.checked)}
+              />
+              <span>Request Pre-Work Site Visit / Inspection</span>
+            </label>
+          </div>
+        </div>
 
-    const mistriCount = Math.max(
-      1,
-      Math.ceil(serviceSelection.totalSlots / 5) || 1
-    );
-    const totalDays = Number(
-      (serviceSelection.totalSlots / mistriCount).toFixed(2)
-    );
+        <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg space-y-4">
+          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+            Booking Options & Referral
+          </h3>
 
-    const netProfit = Math.max(0, totalPrice - materialCost);
-    const mistriShare = Math.round(netProfit * 0.8);
-    const agentShare = hasAgent ? Math.round(netProfit * 0.05) : 0;
-    const platformShare = netProfit - mistriShare - agentShare;
-    const isAllMistriOnly = serviceSelection.items.every((i) => i.isMistriOnly);
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex items-center space-x-2 text-sm dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isUrgent}
+                onChange={(e) => setIsUrgent(e.target.checked)}
+              />
+              <span>Emergency / Urgent Booking (+15% Surcharge)</span>
+            </label>
 
-    return {
-      totalSqft: numericSqft,
-      totalSlots: serviceSelection.totalSlots,
-      totalDays,
-      mistriCount,
-      materialCost,
-      labourCost,
-      repairCost,
-      urgentSurcharge,
-      totalPrice,
-      advance30Percent,
-      mistriShare,
-      agentShare,
-      platformShare,
-      isAllMistriOnly,
-    };
-  }, [serviceSelection, wallProblems, damageLevel, hasAgent, isUrgent, couponDiscount]);
+            <label className="flex items-center space-x-2 text-sm dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isExpatBooking}
+                onChange={(e) => setIsExpatBooking(e.target.checked)}
+              />
+              <span>Probashi Care (Expat Family Booking)</span>
+            </label>
+          </div>
 
-  const handleApplyCoupon = async () => {
-    if (!couponCode.trim()) return;
-    setApplyingCoupon(true);
-    try {
-      const baseAmount = serviceSelection.labourCost + serviceSelection.totalMaterialCost;
-      const res = await api.post('/extras/validate-coupon', {
-        code: couponCode.trim(),
-        orderAmount: baseAmount,
-      });
-      if (res.data?.success) {
-        setCouponDiscount(res.data.discountAmount || 0);
-        showToast(`Coupon applied: BDT ${res.data.discountAmount} off`, 'success');
-      }
-    } catch (err) {
-      setCouponDiscount(0);
-      showToast(err.response?.data?.message || 'Invalid coupon code', 'error');
-    } finally {
-      setApplyingCoupon(false);
-    }
-  };
+          {isExpatBooking && (
+            <input
+              type="text"
+              placeholder="Expat WhatsApp Number (with Country Code)"
+              value={expatWhatsapp}
+              onChange={(e) => setExpatWhatsapp(e.target.value)}
+              className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+            />
+          )}
+
+          <div className="space-y-2">
+            <label className="flex items-center space-x-2 text-sm dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasAgent}
+                onChange={(e) => setHasAgent(e.target.checked)}
+              />
+              <span>Referred by an Agent</span>
+            </label>
+
+            {hasAgent && (
+              <input
+                type="text"
+                placeholder="Enter Agent Code or Phone Number"
+                value={agentCode}
+                onChange={(e) => setAgentCode(e.target.value)}
+                className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+              />
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t dark:border-gray-700">
+            <input
+              type="text"
+              placeholder="Promo / Coupon Code"
+              value={couponCode}
+              onChange={(e) => setCouponCode(e.target.value)}
+              className="flex-1 px-3 py-2 text-sm border rounded-lg uppercase dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+            />
+            <button
+              type="button"
+              onClick={handleApplyCoupon}
+              disabled={applyingCoupon || !couponCode.trim()}
+              className="px-4 py-2 text-sm font-medium bg-gray-800 text-white rounded-lg hover:bg-gray-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+            >
+              {applyingCoupon ? 'Applying...' : 'Apply Coupon'}
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 bg-blue-50 dark:bg-gray-800 border border-blue-100 dark:border-gray-700 rounded-lg space-y-2 text-sm">
+          <h3 className="font-semibold text-gray-800 dark:text-white border-b pb-2 dark:border-gray-700">
+            Estimated Cost & Schedule Summary
+          </h3>
+          <div className="flex justify-between text-gray-600 dark:text-gray-300">
+            <span>Total Area & Duration:</span>
+            <span className="font-medium">
+              {calculations.totalSqft} Sqft ({calculations.totalDays} Days • {calculations.mistriCount} Mistri)
+            </span>
+          </div>
+          <div className="flex justify-between text-gray-600 dark:text-gray-300">
+            <span>Labour & Repair Cost:</span>
+            <span>{formatTaka(calculations.labourCost)}</span>
+          </div>
+          <div className="flex justify-between text-gray-600 dark:text-gray-300">
+            <span>Material Cost:</span>
+            <span>{formatTaka(calculations.materialCost)}</span>
+          </div>
+          {calculations.urgentSurcharge > 0 && (
+            <div className="flex justify-between text-amber-600">
+              <span>Urgent Surcharge (15%):</span>
+              <span>+{formatTaka(calculations.urgentSurcharge)}</span>
+            </div>
+          )}
+          {couponDiscount > 0 && (
+            <div className="flex justify-between text-green-600">
+              <span>Coupon Discount:</span>
+              <span>-{formatTaka(couponDiscount)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-base font-bold text-gray-900 dark:text-white pt-2 border-t dark:border-gray-700">
+            <span>Total Estimated Bill:</span>
+            <span>{formatTaka(calculations.totalPrice)}</span>
+          </div>
+          <div className="flex justify-between text-xs font-semibold text-blue-700 dark:text-blue-400">
+            <span>30% Advance Escrow (Unlocks Mistri Chat & Phone):</span>
+            <span>{formatTaka(calculations.advance30Percent)}</span>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading || calculations.totalSqft <= 0}
+          className="w-full py-3 px-6 text-white font-semibold bg-blue-600 hover:bg-blue-700 rounded-lg shadow transition disabled:opacity-50"
+        >
+          {loading ? 'Creating Job...' : 'Confirm & Create Job'}
+        </button>
+      </form>
+    </div>
+  );
+};
+
+export default JobCreate;
